@@ -1,0 +1,8 @@
+{
+  "name": "ns-prime-functions",
+  "private": true,
+  "main": "index.js",
+  "engines": { "node": "20" },
+  "scripts": { "lint": "node --check index.js", "serve": "firebase emulators:start --only functions" },
+  "dependencies": { "firebase-admin": "^12.1.0", "firebase-functions": "^5.0.1" }
+}

@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owner(uid) { return signedIn() && request.auth.uid == uid; }
+    function admin() { return signedIn() && request.auth.token.admin == true; }
+
+    // Sensitive account fields (balance, coins, wallet, phone) are server-write only.
+    match /users/{uid} { allow read: if owner(uid) || admin(); allow write: if false; }
+    match /publicProfiles/{uid} { allow read: if true; allow write: if false; }
+    match /publicStats/{id} { allow read: if true; allow write: if false; }
+    match /tasks/{taskId} { allow read: if signedIn(); allow write: if admin(); }
+    match /announcements/{id} { allow read: if true; allow write: if admin(); }
+    match /notifications/{id} { allow read: if signedIn() && resource.data.userId == request.auth.uid; allow write: if false; }
+    match /taskSubmissions/{id} { allow read: if (signedIn() && resource.data.userId == request.auth.uid) || admin(); allow write: if false; }
+    match /withdrawals/{id} { allow read: if (signedIn() && resource.data.userId == request.auth.uid) || admin(); allow write: if false; }
+    match /supportTickets/{id} { allow read: if (signedIn() && resource.data.userId == request.auth.uid) || admin(); allow write: if false; }
+    match /auditLogs/{id} { allow read, write: if admin(); }
+  }
+}

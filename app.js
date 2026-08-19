@@ -1,0 +1,28 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, getDoc, collection, query, where, orderBy, limit, getDocs, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
+
+// Paste only the public web config from Firebase Console. Do not put bKash/provider secrets here.
+const firebaseConfig = { apiKey: "REPLACE_ME", authDomain: "REPLACE_ME.firebaseapp.com", projectId: "REPLACE_ME", appId: "REPLACE_ME" };
+const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app), fn = getFunctions(app, "asia-south1");
+const $ = (id) => document.getElementById(id); const call = (name, data) => httpsCallable(fn, name)(data);
+let user = null, account = null, selectedTask = null, unsubs = [];
+const toast = (text, error = false) => { $("toast").textContent = text; $("toast").style.color = error ? "#ff8296" : "#5ce1b1"; };
+const clean = (s) => String(s || "");
+function render() { if (!account) return; $("name").textContent = clean(account.name || user.displayName || "Member"); $("balance").textContent = `৳${Number(account.balance || 0).toFixed(2)}`; $("coins").textContent = Number(account.coins || 0).toLocaleString(); $("withdrawn").textContent = `৳${Number(account.totalWithdrawn || 0).toFixed(2)}`; $("referral-code").textContent = account.referralCode || "—"; $("wallet").value = account.savedWallet || ""; $("profile-form").hidden = Boolean(account.referralCode); }
+function stop() { unsubs.forEach((off) => off()); unsubs = []; account = null; }
+function addTask(task) { const el = $("task-template").content.firstElementChild.cloneNode(true); el.querySelector("h4").textContent = task.title || "Task"; el.querySelector("p").textContent = task.description || ""; el.querySelector("small").textContent = `${task.rewardCoins || 0} coins`; el.querySelector("button").addEventListener("click", () => { selectedTask = task.id; $("proof-title").textContent = task.title || "Task proof"; $("proof-dialog").showModal(); }); $("tasks").append(el); }
+async function loadTasks() { const snap = await getDocs(query(collection(db, "tasks"), where("active", "==", true), orderBy("createdAt", "desc"), limit(30))); $("tasks").replaceChildren(); snap.forEach((item) => addTask({ id: item.id, ...item.data() })); if (snap.empty) $("tasks").textContent = "এখন কোনো task নেই।"; }
+$("google-login").onclick = () => signInWithPopup(auth, new GoogleAuthProvider()).catch((e) => toast(e.message, true));
+$("email-toggle").onclick = () => { $("email-form").hidden = !$("email-form").hidden; };
+$("email-form").onsubmit = async (e) => { e.preventDefault(); const email = $("email").value, password = $("password").value; try { await signInWithEmailAndPassword(auth, email, password); } catch (error) { if (error.code === "auth/invalid-credential") await createUserWithEmailAndPassword(auth, email, password); else toast("লগইন করা যায়নি", true); } };
+$("logout").onclick = () => signOut(auth);
+$("profile-form").onsubmit = async (e) => { e.preventDefault(); try { const r = await call("bootstrapAccount", { name: $("profile-name").value, phone: $("phone").value, referralCode: $("referral").value }); $("profile-message").textContent = r.data.created ? "Account তৈরি হয়েছে।" : "Account আগে থেকেই তৈরি।"; } catch (err) { $("profile-message").textContent = err.message; } };
+$("wallet-form").onsubmit = async (e) => { e.preventDefault(); try { await call("saveWallet", { wallet: $("wallet").value }); toast("bKash number saved"); } catch (err) { toast(err.message, true); } };
+document.querySelector(".convert").onclick = async () => { try { const r = await call("convertCoins", { coins: 1000 }); toast(`৳${r.data.taka} যোগ হয়েছে`); } catch (err) { toast(err.message, true); } };
+$("withdraw").onclick = async () => { const amount = Number(prompt("কত টাকা তুলবেন? (minimum ৳10)")); if (!amount) return; try { await call("requestWithdrawal", { amount }); toast("Withdrawal request পাঠানো হয়েছে"); } catch (err) { toast(err.message, true); } };
+$("proof-form").onsubmit = async (e) => { e.preventDefault(); if (e.submitter.value !== "submit") return; try { await call("submitTask", { taskId: selectedTask, proof: $("proof").value, imageUrl: $("image-url").value }); $("proof-dialog").close(); e.target.reset(); toast("Task review-এর জন্য পাঠানো হয়েছে"); } catch (err) { toast(err.message, true); } };
+$("support-form").onsubmit = async (e) => { e.preventDefault(); try { await call("createSupportTicket", { subject: $("support-subject").value, message: $("support-message").value }); e.target.reset(); toast("Support ticket পাঠানো হয়েছে"); } catch (err) { toast(err.message, true); } };
+$("copy-ref").onclick = async () => { if (!account?.referralCode) return; await navigator.clipboard.writeText(`${location.origin}/?ref=${encodeURIComponent(account.referralCode)}`); toast("Referral link copied"); };
+onAuthStateChanged(auth, async (next) => { stop(); user = next; $("auth").hidden = Boolean(user); $("dashboard").hidden = !user; if (!user) return; const ref = doc(db, "users", user.uid); unsubs.push(onSnapshot(ref, (snap) => { account = snap.data() || {}; render(); })); await loadTasks().catch(() => toast("Tasks load করা যায়নি", true)); const code = new URLSearchParams(location.search).get("ref"); if (code) $("referral").value = code; });
